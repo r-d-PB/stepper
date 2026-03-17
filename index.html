@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="he"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stepper Control</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,sans-serif;background:#0f0f1a;color:#e0e0e0;
+     display:flex;justify-content:center;min-height:100vh;padding:20px 0}
+.card{background:#1a1a2e;border-radius:18px;padding:28px 24px;width:340px;
+      box-shadow:0 12px 40px rgba(0,0,0,.6)}
+h1{text-align:center;color:#e94560;font-size:20px;margin-bottom:18px;letter-spacing:1px}
+.bt-btn{display:block;width:100%;padding:13px;margin-bottom:20px;background:#2a2a40;
+        border:2px solid #e94560;border-radius:12px;color:#e94560;font-size:15px;
+        cursor:pointer;transition:.3s;font-weight:bold}
+.bt-btn.on{background:#0a2a0a;border-color:#4caf50;color:#4caf50}
+.row{display:flex;justify-content:space-between;align-items:center;
+     padding:13px 0;border-bottom:1px solid #2a2a40}
+.lbl{font-size:15px;color:#bbb}.sub{font-size:12px;color:#666;margin-top:3px}
+.tog{position:relative;width:54px;height:28px;flex-shrink:0}
+.tog input{opacity:0;width:0;height:0}
+.tog-bg{position:absolute;cursor:pointer;inset:0;background:#333;border-radius:28px;transition:.3s}
+.tog-bg:before{position:absolute;content:"";width:22px;height:22px;
+               left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.3s}
+input:checked+.tog-bg{background:#e94560}
+input:checked+.tog-bg:before{transform:translateX(26px)}
+.slid-wrap{margin-top:18px}
+.slid-top{display:flex;justify-content:space-between;margin-bottom:8px}
+.slid-val{color:#e94560;font-size:20px;font-weight:bold}
+.slid-unit{color:#666;font-size:12px;align-self:flex-end;margin-bottom:2px}
+input[type=range]{width:100%;-webkit-appearance:none;height:6px;
+                  border-radius:3px;background:#2a2a40;outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;
+  border-radius:50%;background:#e94560;cursor:pointer;box-shadow:0 0 6px rgba(233,69,96,.4)}
+.range-labels{display:flex;justify-content:space-between;font-size:11px;color:#444;margin-top:3px}
+.rpm-box{text-align:center;margin-top:18px;padding:12px;background:#0f0f1a;border-radius:10px}
+.rpm-val{color:#e94560;font-size:28px;font-weight:bold}
+.status{text-align:center;font-size:13px;margin-top:16px;
+        padding-top:14px;border-top:1px solid #2a2a40;color:#666}
+.ok{color:#4caf50}.err{color:#e94560}
+</style></head><body><div class="card">
+<h1>⚙ Stepper Control</h1>
+<button class="bt-btn" id="btBtn" onclick="connectBLE()">🔵 Connect Bluetooth</button>
+
+<div class="row">
+  <div><div class="lbl">הפעלת מנוע</div><div class="sub" id="enLabel">כבוי</div></div>
+  <label class="tog"><input type="checkbox" id="enSw" onchange="onChange()"><span class="tog-bg"></span></label>
+</div>
+<div class="row" style="border-bottom:none">
+  <div><div class="lbl">כיוון</div><div class="sub" id="dirLabel">CW (עם השעון)</div></div>
+  <label class="tog"><input type="checkbox" id="dirSw" onchange="onChange()"><span class="tog-bg"></span></label>
+</div>
+
+<div class="slid-wrap" style="border-top:1px solid #2a2a40;padding-top:16px">
+  <div class="slid-top"><span class="lbl">מהירות</span>
+    <span><span class="slid-val" id="spdVal">500</span><span class="slid-unit"> steps/sec</span></span></div>
+  <input type="range" id="spdSlider" min="10" max="2000" value="500"
+         oninput="updSpd(this.value)" onchange="onChange()">
+  <div class="range-labels"><span>10</span><span>2000</span></div>
+</div>
+
+<div class="slid-wrap">
+  <div class="slid-top"><span class="lbl">תאוצה</span>
+    <span><span class="slid-val" id="accVal">500</span><span class="slid-unit"> steps/sec²</span></span></div>
+  <input type="range" id="accSlider" min="50" max="5000" value="500"
+         oninput="document.getElementById('accVal').textContent=this.value" onchange="onChange()">
+  <div class="range-labels"><span>50 (איטי)</span><span>5000 (מיידי)</span></div>
+</div>
+
+<div class="rpm-box">
+  <div style="color:#666;font-size:12px;margin-bottom:4px">RPM (NEMA17, 8ms)</div>
+  <span class="rpm-val" id="rpmVal">18.8</span>
+  <span style="color:#666;font-size:13px"> RPM</span>
+</div>
+<div class="status" id="status">לא מחובר</div>
+</div>
+
+<script>
+const SVC  = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
+const CHAR = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
+let ch = null;
+
+async function connectBLE() {
+  const btn = document.getElementById('btBtn');
+  if (!navigator.bluetooth) {
+    setStatus('Web Bluetooth לא נתמך בדפדפן זה', 'err');
+    return;
+  }
+  try {
+    btn.textContent = 'מחפש...';
+    const dev = await navigator.bluetooth.requestDevice({
+      filters: [{name: 'StepperControl'}],
+      optionalServices: [SVC]
+    });
+    dev.addEventListener('gattserverdisconnected', () => {
+      ch = null;
+      btn.textContent = '🔵 Connect Bluetooth';
+      btn.className = 'bt-btn';
+      setStatus('מנותק', 'err');
+    });
+    const srv = await dev.gatt.connect();
+    const svc = await srv.getPrimaryService(SVC);
+    ch = await svc.getCharacteristic(CHAR);
+    btn.textContent = '✓ מחובר';
+    btn.className = 'bt-btn on';
+    setStatus('Bluetooth מחובר ✓', 'ok');
+  } catch(e) {
+    btn.textContent = '🔵 Connect Bluetooth';
+    setStatus('שגיאה: ' + e.message, 'err');
+  }
+}
+
+function send(d) {
+  if (!ch) { setStatus('לא מחובר', 'err'); return; }
+  ch.writeValueWithoutResponse(new TextEncoder().encode(JSON.stringify(d)))
+    .catch(e => setStatus('שגיאה: ' + e.message, 'err'));
+}
+
+function setStatus(m, c) {
+  document.getElementById('status').innerHTML = '<span class="' + c + '">' + m + '</span>';
+}
+function updSpd(v) { document.getElementById('spdVal').textContent = v; calcRpm(); }
+function calcRpm() {
+  document.getElementById('rpmVal').textContent =
+    (parseInt(document.getElementById('spdSlider').value) * 60 / 1600).toFixed(1);
+}
+function onChange() {
+  const en  = document.getElementById('enSw').checked,
+        dir = document.getElementById('dirSw').checked,
+        spd = parseInt(document.getElementById('spdSlider').value),
+        acc = parseInt(document.getElementById('accSlider').value);
+  document.getElementById('enLabel').textContent  = en  ? 'פועל'            : 'כבוי';
+  document.getElementById('dirLabel').textContent = dir ? 'CCW (נגד השעון)' : 'CW (עם השעון)';
+  calcRpm();
+  send({enable: en, dir: dir, speed: spd, accel: acc});
+}
+calcRpm();
+</script></body></html>
